@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>PDF bearbeiten</title>
+<meta name="theme-color" content="#1a0f1f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@300;600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#1a0f1f;--bg2:#251630;--ink:#fff;--mut:#c9b8d6;--rose:#ff8fa3;--dusk:#8f7aa8;--line:#3a2746}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+button,label.btn,input,select,textarea{font:inherit}
+.btn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:var(--bg2);color:var(--ink);cursor:pointer;font-weight:500;font-size:15px}
+.btn:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid var(--rose);outline-offset:2px}
+.btn[disabled]{opacity:.4;cursor:default}
+.btn.pri{background:var(--rose);border-color:var(--rose);color:#1a0f1f;font-weight:600}
+.btn.on{border-color:var(--rose);color:var(--rose)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{position:sticky;top:0;padding-top:env(safe-area-inset-top);z-index:20;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.bar{max-width:1240px;margin:0 auto;padding:10px 16px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+h1{font:600 22px/1.05 "Inter Tight",Inter,sans-serif;margin:0 12px 0 0}
+.grow{flex:1}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg .btn{border:0;border-radius:0}
+#info{max-width:1240px;margin:0 auto;padding:0 16px 10px;color:var(--mut);font-size:14px;display:flex;flex-wrap:wrap;gap:4px 16px}
+#info b{color:var(--ink);font-weight:500}
+#file{position:absolute;opacity:0;width:1px;height:1px}
+</style>
+<header>
+  <div class="bar">
+    <h1>PDF bearbeiten</h1>
+    <label class="btn" for="file">PDF öffnen</label>
+    <input id="file" type="file" accept="application/pdf,.pdf">
+    <div class="seg" role="group" aria-label="Modus">
+      <button class="btn on" id="mEdit" type="button">Text ändern</button>
+      <button class="btn" id="mAdd" type="button">Text hinzufügen</button>
+    </div>
+    <span class="grow"></span>
+    <button class="btn" id="undo" type="button" disabled>Rückgängig</button>
+    <button class="btn pri" id="save" type="button">PDF herunterladen</button>
+  </div>
+  <div id="info"><span id="fname">Lade…</span><span id="count"></span><span id="hint">Tippe auf einen Text, um ihn zu ändern.</span></div>
+</header>
+
+<style>
+main{max-width:940px;margin:0 auto;padding:20px 16px 120px}
+#msg{margin:0 0 16px;padding:12px 14px;border-radius:10px;background:var(--bg2);border:1px solid var(--line);color:var(--mut);font-size:14px}
+#msg:empty{display:none}
+#msg.err{border-color:var(--rose);color:var(--ink)}
+.pg{position:relative;margin:0 auto 24px;background:#fff;box-shadow:0 10px 40px rgba(0,0,0,.45);border-radius:2px}
+.pg canvas{display:block;width:100%;height:auto}
+.ov{position:absolute;inset:0}
+.ov.add{cursor:crosshair}
+.t{position:absolute;cursor:pointer;border-radius:2px;background:rgba(255,143,163,.13);transition:background .15s}
+.t:hover,.t:focus-visible{background:rgba(255,143,163,.32);outline:1px dashed var(--rose)}
+.ov.add .t{pointer-events:none;background:transparent}
+.t.ed,.t.nw{white-space:pre;font-family:Helvetica,Arial,sans-serif;line-height:1.15;padding:0;outline:1px dashed var(--rose)}
+.t.nw{background:transparent}
+.ov.add .t.nw{pointer-events:auto}
+.pno{position:absolute;right:0;bottom:-22px;color:var(--dusk);font-size:13px}
+.drop main{outline:2px dashed var(--rose);outline-offset:-8px}
+</style>
+<main>
+  <p id="msg"></p>
+  <div id="pages" aria-live="polite"></div>
+</main>
+
+<style>
+#sheet{position:fixed;inset:auto 0 0 0;z-index:30;background:var(--bg2);border-top:1px solid var(--line);box-shadow:0 -10px 40px rgba(0,0,0,.5);transform:translateY(110%);transition:transform .2s;padding:16px max(16px,env(safe-area-inset-left)) calc(16px + env(safe-area-inset-bottom))}
+#sheet.open{transform:none}
+.sh{max-width:900px;margin:0 auto;display:grid;gap:12px}
+.sh h2{margin:0;font:600 18px/1.2 "Inter Tight",Inter,sans-serif}
+.sh .orig{color:var(--mut);font-size:13px;overflow-wrap:anywhere}
+textarea{width:100%;min-height:72px;resize:vertical;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:16px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.row label{display:inline-flex;align-items:center;gap:8px;color:var(--mut);font-size:14px}
+input[type=number]{width:84px;min-height:44px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-size:16px}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--rose)}
+.sw{width:36px;height:36px;border-radius:50%;border:2px solid var(--line);cursor:pointer;padding:0}
+.sw.on{border-color:var(--rose);box-shadow:0 0 0 2px var(--rose)}
+.warn{color:var(--rose);font-size:13px}
+.warn:empty{display:none}
+</style>
+<div id="sheet" role="dialog" aria-modal="false" aria-labelledby="shT">
+  <div class="sh">
+    <h2 id="shT">Text ändern</h2>
+    <div class="orig" id="shO"></div>
+    <textarea id="shX" aria-label="Neuer Text"></textarea>
+    <div class="row">
+      <label>Größe <input id="shS" type="number" min="4" max="96" step="0.5"></label>
+      <label><input id="shB" type="checkbox"> Fett</label>
+      <label><input id="shI" type="checkbox"> Kursiv</label>
+      <span id="shC" class="row" aria-label="Farbe"></span>
+    </div>
+    <div class="warn" id="shW"></div>
+    <div class="row">
+      <button class="btn pri" id="shOk" type="button">Übernehmen</button>
+      <button class="btn" id="shDel" type="button">Text entfernen</button>
+      <button class="btn" id="shNo" type="button">Abbrechen</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js"></script>
+<script>
+{
+const $ = s => document.querySelector(s);
+const pagesEl = $('#pages'), msg = $('#msg');
+const S = { bytes: null, name: '', doc: null, pages: [], edits: {}, adds: [], hist: [], mode: 'edit', cur: null, width: 0 };
+const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+function say(t, err) { msg.textContent = t || ''; msg.className = err ? 'err' : ''; }
+function rgbCss(c) { return `rgb(${c[0]},${c[1]},${c[2]})`; }
+
+if (window.pdfjsLib) pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+/* ---------- Laden ---------- */
+async function load(bytes, name) {
+  if (!window.pdfjsLib || !window.PDFLib) { say('Die PDF-Bibliotheken konnten nicht geladen werden. Bitte Seite neu laden.', true); return; }
+  say('PDF wird gelesen…');
+  try {
+    const doc = await pdfjsLib.getDocument({ data: bytes.slice(0) }).promise;
+    Object.assign(S, { bytes, name, doc, pages: [], edits: {}, adds: [], hist: [] });
+    for (let n = 1; n <= doc.numPages; n++) {
+      const page = await doc.getPage(n);
+      const tc = await page.getTextContent();
+      S.pages.push({ page, items: tc.items.filter(i => i.str && i.str.trim()), meta: [] });
+    }
+    $('#fname').innerHTML = '';
+    const b = document.createElement('b'); b.textContent = name; $('#fname').append(b, ` · ${doc.numPages} Seite${doc.numPages > 1 ? 'n' : ''}`);
+    S.width = 0; await renderAll(); say(''); upd();
+  } catch (e) {
+    say('Diese Datei lässt sich nicht öffnen. Ist sie ein gültiges, nicht passwortgeschütztes PDF?', true);
+  }
+}
+
+async function renderAll() {
+  const w = Math.min(pagesEl.clientWidth || 900, 900);
+  if (Math.abs(w - S.width) < 2) return;
+  S.width = w; pagesEl.textContent = '';
+  for (let p = 0; p < S.pages.length; p++) {
+    const P = S.pages[p], base = P.page.getViewport({ scale: 1 });
+    const scale = w / base.width, vp = P.page.getViewport({ scale });
+    P.scale = scale; P.vp = vp;
+    const box = document.createElement('div'); box.className = 'pg'; box.style.width = vp.width + 'px';
+    const cv = document.createElement('canvas'); cv.width = Math.floor(vp.width * dpr); cv.height = Math.floor(vp.height * dpr);
+    const ov = document.createElement('div'); ov.className = 'ov' + (S.mode === 'add' ? ' add' : ''); ov.dataset.p = p;
+    const no = document.createElement('span'); no.className = 'pno'; no.textContent = `Seite ${p + 1}`;
+    box.append(cv, ov, no); pagesEl.append(box);
+    const ctx = cv.getContext('2d', { willReadFrequently: true });
+    await P.page.render({ canvasContext: ctx, viewport: vp, transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null }).promise;
+    P.ov = ov;
+    P.meta = P.items.map(it => meta(P, it, ctx));
+    drawOv(p);
+  }
+}
+
+function meta(P, it, ctx) {
+  const tx = pdfjsLib.Util.transform(P.vp.transform, it.transform);
+  const fs = Math.hypot(tx[2], tx[3]);
+  const size = Math.hypot(it.transform[2], it.transform[3]) || Math.hypot(it.transform[0], it.transform[1]);
+  const b = { l: tx[4], by: tx[5], fs, w: Math.max(it.width * P.scale, fs * 0.4) };
+  let fname = '';
+  try { if (P.page.commonObjs.has(it.fontName)) fname = P.page.commonObjs.get(it.fontName).name || ''; } catch (e) {}
+  return {
+    box: b, pdf: { x: it.transform[4], y: it.transform[5], size, w: it.width },
+    bold: /bold|semibold|black|heavy|demi/i.test(fname), italic: /italic|oblique/i.test(fname),
+    ...sample(ctx, b)
+  };
+}
+
+/* Farben aus dem gerenderten Bild abschätzen: häufigste Farbe = Hintergrund, entfernteste = Schrift */
+function sample(ctx, b) {
+  const x = Math.max(0, Math.floor(b.l * dpr)), y = Math.max(0, Math.floor((b.by - b.fs * 0.95) * dpr));
+  const w = Math.max(1, Math.ceil(b.w * dpr)), h = Math.max(1, Math.ceil(b.fs * 1.2 * dpr));
+  let d; try { d = ctx.getImageData(x, y, w, h).data; } catch (e) { return { bg: [255, 255, 255], fg: [20, 20, 20] }; }
+  const cnt = new Map(); let best = null, bn = 0;
+  for (let i = 0; i < d.length; i += 4) {
+    const k = (d[i] >> 4) << 8 | (d[i + 1] >> 4) << 4 | (d[i + 2] >> 4);
+    const n = (cnt.get(k) || 0) + 1; cnt.set(k, n);
+    if (n > bn) { bn = n; best = [d[i], d[i + 1], d[i + 2]]; }
+  }
+  let fg = [20, 20, 20], fd = -1;
+  for (let i = 0; i < d.length; i += 4) {
+    const dd = (d[i] - best[0]) ** 2 + (d[i + 1] - best[1]) ** 2 + (d[i + 2] - best[2]) ** 2;
+    if (dd > fd) { fd = dd; fg = [d[i], d[i + 1], d[i + 2]]; }
+  }
+  if (fd < 900) fg = [20, 20, 20];
+  return { bg: best, fg };
+}
+
+/* ---------- Overlay ---------- */
+function styleText(el, o, P) {
+  const fs = o.size * P.scale;
+  el.style.fontSize = fs + 'px';
+  el.style.fontWeight = o.bold ? 700 : 400;
+  el.style.fontStyle = o.italic ? 'italic' : 'normal';
+  el.style.color = rgbCss(o.color);
+  el.textContent = o.text;
+}
+
+function drawOv(p) {
+  const P = S.pages[p], ov = P.ov; if (!ov) return;
+  ov.textContent = '';
+  P.meta.forEach((m, i) => {
+    const el = document.createElement('span'); el.className = 't'; el.tabIndex = 0;
+    el.dataset.k = `${p}:${i}`; el.setAttribute('role', 'button');
+    el.setAttribute('aria-label', 'Text ändern: ' + P.items[i].str);
+    el.style.left = m.box.l + 'px'; el.style.top = (m.box.by - m.box.fs * 0.92) + 'px';
+    el.style.minWidth = m.box.w + 'px'; el.style.height = (m.box.fs * 1.2) + 'px';
+    const e = S.edits[el.dataset.k];
+    if (e) {
+      el.classList.add('ed'); el.style.background = rgbCss(m.bg); el.style.height = 'auto';
+      el.style.minHeight = (m.box.fs * 1.2) + 'px';
+      styleText(el, e, P);
+    }
+    ov.append(el);
+  });
+  S.adds.forEach((a, j) => {
+    if (a.p !== p) return;
+    const el = document.createElement('span'); el.className = 't nw'; el.tabIndex = 0; el.dataset.a = j;
+    el.setAttribute('role', 'button');
+    const pt = P.vp.convertToViewportPoint(a.x, a.y);
+    el.style.left = pt[0] + 'px'; el.style.top = (pt[1] - a.size * P.scale * 0.92) + 'px';
+    styleText(el, a, P); ov.append(el);
+  });
+}
+
+function upd() {
+  const n = Object.keys(S.edits).length + S.adds.length;
+  $('#count').textContent = n ? `${n} Änderung${n > 1 ? 'en' : ''}` : 'Keine Änderungen';
+  $('#undo').disabled = !S.hist.length;
+}
+
+function snap() { S.hist.push(JSON.stringify({ e: S.edits, a: S.adds })); if (S.hist.length > 100) S.hist.shift(); }
+
+/* ---------- Bearbeiten ---------- */
+const SW = [[20, 20, 20], [90, 98, 112], [31, 78, 121], [180, 30, 40], [255, 255, 255]];
+let cur = null;
+
+function openSheet(c) {
+  cur = c;
+  $('#shT').textContent = c.kind === 'add' ? 'Text hinzufügen' : c.kind === 'new' ? 'Eingefügten Text ändern' : 'Text ändern';
+  $('#shO').textContent = c.orig ? 'Original: ' + c.orig : '';
+  $('#shX').value = c.o.text; $('#shS').value = Math.round(c.o.size * 2) / 2;
+  $('#shB').checked = !!c.o.bold; $('#shI').checked = !!c.o.italic;
+  $('#shDel').textContent = c.kind === 'item' ? 'Text entfernen' : 'Löschen';
+  $('#shDel').hidden = c.kind === 'add';
+  const cols = [c.o.color, ...SW.filter(s => s.join() !== c.o.color.join())].slice(0, 6);
+  const box = $('#shC'); box.textContent = '';
+  cols.forEach((col, i) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'sw' + (i === 0 ? ' on' : '');
+    b.style.background = rgbCss(col); b.setAttribute('aria-label', i === 0 ? 'Farbe wie im Original' : 'Farbe ' + rgbCss(col));
+    b.onclick = () => { box.querySelectorAll('.sw').forEach(x => x.classList.remove('on')); b.classList.add('on'); cur.o.color = col; };
+    box.append(b);
+  });
+  checkChars();
+  $('#sheet').classList.add('open');
+  setTimeout(() => { $('#shX').focus(); $('#shX').select(); }, 60);
+}
+function closeSheet() { $('#sheet').classList.remove('open'); cur = null; }
+
+// Standardschriften (WinAnsi) kennen Umlaute, ß und €, aber z. B. keine persischen Zeichen
+const OK = /^[ -~ -ÿ€–—‘’‚“”„•…ŒœŠšŸŽžƒˆ˜†‡‰‹›™\n]*$/;
+function checkChars() {
+  const v = $('#shX').value;
+  $('#shW').textContent = OK.test(v) ? '' : 'Einige Zeichen werden in der Standardschrift nicht unterstützt und als „?“ gespeichert.';
+}
+$('#shX').addEventListener('input', checkChars);
+
+$('#shOk').onclick = () => {
+  if (!cur) return;
+  const o = { ...cur.o, text: $('#shX').value, size: Math.max(4, +$('#shS').value || cur.o.size), bold: $('#shB').checked, italic: $('#shI').checked };
+  snap();
+  if (cur.kind === 'item') S.edits[cur.k] = o;
+  else if (cur.kind === 'new') { if (o.text.trim()) S.adds[cur.j] = { ...S.adds[cur.j], ...o }; else S.adds.splice(cur.j, 1); }
+  else if (o.text.trim()) S.adds.push({ ...o, p: cur.p, x: cur.x, y: cur.y });
+  const p = cur.p; closeSheet(); drawOv(p); upd();
+};
+$('#shDel').onclick = () => {
+  if (!cur) return; snap();
+  if (cur.kind === 'item') S.edits[cur.k] = { ...cur.o, text: '' };
+  else S.adds.splice(cur.j, 1);
+  const p = cur.p; closeSheet(); drawOv(p); upd();
+};
+$('#shNo').onclick = closeSheet;
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && cur) closeSheet();
+  if (e.key === 'Enter' && cur && (e.ctrlKey || e.metaKey)) $('#shOk').click();
+  if ((e.key === 'Enter' || e.key === ' ') && !cur && e.target.classList?.contains('t')) { e.preventDefault(); e.target.click(); }
+  if (e.key === 'z' && (e.ctrlKey || e.metaKey) && !cur) { e.preventDefault(); $('#undo').click(); }
+});
+
+pagesEl.addEventListener('click', e => {
+  const ov = e.target.closest('.ov'); if (!ov) return;
+  const p = +ov.dataset.p, P = S.pages[p], t = e.target.closest('.t');
+  if (t && t.dataset.k) {
+    const i = +t.dataset.k.split(':')[1], m = P.meta[i], ex = S.edits[t.dataset.k];
+    openSheet({ kind: 'item', k: t.dataset.k, p, orig: P.items[i].str,
+      o: ex ? { ...ex, text: ex.text } : { text: P.items[i].str, size: m.pdf.size, bold: m.bold, italic: m.italic, color: m.fg } });
+  } else if (t && t.dataset.a) {
+    const j = +t.dataset.a; openSheet({ kind: 'new', j, p, o: { ...S.adds[j] } });
+  } else if (S.mode === 'add') {
+    const r = ov.getBoundingClientRect();
+    const pt = P.vp.convertToPdfPoint(e.clientX - r.left, e.clientY - r.top);
+    const size = P.meta[0] ? Math.round(P.meta[0].pdf.size) : 11;
+    openSheet({ kind: 'add', p, x: pt[0], y: pt[1] - size * 0.3, o: { text: '', size: Math.min(Math.max(size, 9), 14), bold: false, italic: false, color: [20, 20, 20] } });
+  }
+});
+
+function setMode(m) {
+  S.mode = m;
+  $('#mEdit').classList.toggle('on', m === 'edit'); $('#mAdd').classList.toggle('on', m === 'add');
+  $('#mEdit').setAttribute('aria-pressed', m === 'edit'); $('#mAdd').setAttribute('aria-pressed', m === 'add');
+  document.querySelectorAll('.ov').forEach(o => o.classList.toggle('add', m === 'add'));
+  $('#hint').textContent = m === 'edit' ? 'Tippe auf einen Text, um ihn zu ändern.' : 'Tippe auf eine freie Stelle, um dort Text einzufügen.';
+}
+$('#mEdit').onclick = () => setMode('edit');
+$('#mAdd').onclick = () => setMode('add');
+
+$('#undo').onclick = () => {
+  const h = S.hist.pop(); if (!h) return;
+  const o = JSON.parse(h); S.edits = o.e; S.adds = o.a;
+  S.pages.forEach((_, p) => drawOv(p)); upd();
+};
+
+/* ---------- Öffnen ---------- */
+$('#file').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  closeSheet(); await load(new Uint8Array(await f.arrayBuffer()), f.name); e.target.value = '';
+});
+document.addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('drop'); });
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('drop'); });
+document.addEventListener('drop', async e => {
+  e.preventDefault(); document.body.classList.remove('drop');
+  const f = [...e.dataTransfer.files].find(f => /pdf$/i.test(f.type) || /\.pdf$/i.test(f.name));
+  if (f) { closeSheet(); await load(new Uint8Array(await f.arrayBuffer()), f.name); }
+});
+
+let rt; const ro = new ResizeObserver(() => { clearTimeout(rt); rt = setTimeout(() => S.doc && renderAll(), 200); });
+ro.observe(pagesEl);
+
+/* ---------- Speichern ---------- */
+function download(bytes, fname) {
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+  const a = document.createElement('a'); a.href = url; a.download = fname;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+function clean(t) { return [...t].map(ch => OK.test(ch) ? ch : '?').join(''); }
+
+$('#save').onclick = async () => {
+  if (!S.bytes) return;
+  const btn = $('#save'); btn.disabled = true; btn.textContent = 'Speichert…';
+  try {
+    const { PDFDocument, StandardFonts, rgb } = PDFLib;
+    const pdf = await PDFDocument.load(S.bytes.slice(0), { ignoreEncryption: true });
+    const F = {
+      n: await pdf.embedFont(StandardFonts.Helvetica), b: await pdf.embedFont(StandardFonts.HelveticaBold),
+      i: await pdf.embedFont(StandardFonts.HelveticaOblique), bi: await pdf.embedFont(StandardFonts.HelveticaBoldOblique)
+    };
+    const font = o => o.bold ? (o.italic ? F.bi : F.b) : (o.italic ? F.i : F.n);
+    const col = c => rgb(c[0] / 255, c[1] / 255, c[2] / 255);
+    const write = (pg, o, x, y) => {
+      clean(o.text).split('\n').forEach((line, n) => {
+        if (line) pg.drawText(line, { x, y: y - n * o.size * 1.2, size: o.size, font: font(o), color: col(o.color) });
+      });
+    };
+    for (const k in S.edits) {
+      const [p, i] = k.split(':').map(Number), m = S.pages[p].meta[i], o = S.edits[k], pg = pdf.getPage(p);
+      pg.drawRectangle({ x: m.pdf.x - 0.6, y: m.pdf.y - m.pdf.size * 0.28, width: m.pdf.w + 1.2, height: m.pdf.size * 1.22, color: col(m.bg) });
+      if (o.text) write(pg, o, m.pdf.x, m.pdf.y);
+    }
+    S.adds.forEach(a => write(pdf.getPage(a.p), a, a.x, a.y));
+    const out = await pdf.save();
+    const fname = S.name.replace(/\.pdf$/i, '') + ' - bearbeitet.pdf';
+    download(out, fname);
+    say(`Heruntergeladen: ${fname}. Du findest die Datei in deinem Download-Ordner.`);
+  } catch (e) {
+    say('Das PDF konnte nicht erzeugt werden. Manche geschützte PDFs lassen sich nicht ändern.', true);
+  } finally { btn.disabled = false; btn.textContent = 'PDF herunterladen'; }
+};
+
+/* ---------- Beispieldokument zum Start ---------- */
+async function sampleDoc() {
+  if (!window.PDFLib) { say('Die PDF-Bibliotheken konnten nicht geladen werden. Bitte Seite neu laden.', true); return; }
+  const { PDFDocument, StandardFonts, rgb } = PDFLib;
+  const d = await PDFDocument.create(), pg = d.addPage([595, 842]);
+  const R = await d.embedFont(StandardFonts.Helvetica), B = await d.embedFont(StandardFonts.HelveticaBold);
+  const t = (s, x, y, f = R, z = 11, c = rgb(.1, .1, .1)) => pg.drawText(s, { x, y, font: f, size: z, color: c });
+  t('Beispieldokument', 60, 770, B, 22, rgb(.12, .3, .47));
+  t('Tippe auf einen Text, ändere ihn und lade das PDF herunter.', 60, 745, R, 11, rgb(.35, .38, .44));
+  t('Ansprechpartner: Max Mustermann', 60, 700);
+  t('Datum: 15.12.2026', 60, 684);
+  t('Betreff: Angebot für Ihr Projekt', 60, 650, B, 12);
+  t('Vielen Dank für Ihre Anfrage. Gerne unterbreiten wir Ihnen folgendes Angebot.', 60, 625);
+  t('Gesamtpreis: 1.250,00 €', 60, 600, B);
+  t('Öffne oben über „PDF öffnen“ dein eigenes Dokument.', 60, 560, R, 11, rgb(.35, .38, .44));
+  await load(await d.save(), 'Beispiel.pdf');
+  say('Das ist ein Beispieldokument. Öffne oben dein eigenes PDF.');
+}
+sampleDoc();
+}
+</script>
+<script>
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+</script>
+</body>
+</html>
